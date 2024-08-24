@@ -1,0 +1,563 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>reqcache: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/n-r-w/reqcache/cachepool.go (87.5%)</option>
+				
+				<option value="file1">github.com/n-r-w/reqcache/objpool.go (100.0%)</option>
+				
+				<option value="file2">github.com/n-r-w/reqcache/options.go (100.0%)</option>
+				
+				<option value="file3">github.com/n-r-w/reqcache/reqcache.go (82.4%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package reqcache
+
+import (
+        "fmt"
+        "sync"
+
+        lru "github.com/hashicorp/golang-lru/v2"
+)
+
+// cachePool is a wrapper around sync.Pool.
+type cachePool[K comparable, T any] struct {
+        pool *sync.Pool
+}
+
+// newPoolWrapper creates a new poolWrapper.
+func newPoolWrapper[K comparable, T any](size int) *cachePool[K, T] <span class="cov8" title="1">{
+        return &amp;cachePool[K, T]{
+                pool: &amp;sync.Pool{
+                        New: func() any </span><span class="cov8" title="1">{
+                                c, err := lru.New[K, *T](size)
+                                if err != nil </span><span class="cov0" title="0">{
+                                        // we can't recover from this error, so panic
+                                        // in practice, this should never happen due to validation in New
+                                        panic(fmt.Errorf("failed to create poolWrapper: %w", err))</span>
+                                }
+                                <span class="cov8" title="1">return c</span>
+                        },
+                },
+        }
+}
+
+// Get returns an object from the pool.
+func (w *cachePool[K, T]) Get() *lru.Cache[K, *T] <span class="cov8" title="1">{
+        return w.pool.Get().(*lru.Cache[K, *T])
+}</span>
+
+// Put puts an object in the pool.
+func (w *cachePool[K, T]) Put(v *lru.Cache[K, *T]) <span class="cov8" title="1">{
+        v.Purge()
+        w.pool.Put(v)
+}</span>
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package reqcache
+
+import (
+        "context"
+        "sync"
+)
+
+// objectPool manages an array of objects of type T, preallocating memory for them.
+type objectPool[T any] struct {
+        mu    sync.Mutex
+        data  []T
+        index int
+
+        name   string
+        logger ILogger
+}
+
+// newObjectPool creates a new objectPool.
+func newObjectPool[T any](name string, size int, logger ILogger) *objectPool[T] <span class="cov8" title="1">{
+        return &amp;objectPool[T]{
+                mu:     sync.Mutex{},
+                data:   make([]T, size),
+                index:  0,
+                name:   name,
+                logger: logger,
+        }
+}</span>
+
+// get returns a pointer to a new object of type T from the array.
+func (p *objectPool[T]) get(ctx context.Context) *T <span class="cov8" title="1">{
+        var hit bool
+        if p.logger != nil </span><span class="cov8" title="1">{
+                defer func() </span><span class="cov8" title="1">{ p.logger.LogObjectPoolHitRatio(ctx, p.name, hit) }</span>()
+        }
+
+        <span class="cov8" title="1">p.mu.Lock()
+        defer p.mu.Unlock()
+
+        if p.index &gt;= len(p.data) </span><span class="cov8" title="1">{
+                return new(T)
+        }</span>
+
+        <span class="cov8" title="1">res := &amp;p.data[p.index]
+        p.index++
+        hit = true
+
+        return res</span>
+}
+
+// objectSyncPool is a wrapper around sync.Pool.
+type objectSyncPool[T any] struct {
+        pool *sync.Pool
+}
+
+// newObjectSyncPool creates a new objectSyncPool.
+func newObjectSyncPool[T any](name string, size int, logger ILogger) *objectSyncPool[T] <span class="cov8" title="1">{
+        return &amp;objectSyncPool[T]{
+                pool: &amp;sync.Pool{
+                        New: func() any </span><span class="cov8" title="1">{
+                                return newObjectPool[T](name, size, logger)
+                        }</span>,
+                },
+        }
+}
+
+// Get returns an object from the pool.
+func (w *objectSyncPool[T]) Get() *objectPool[T] <span class="cov8" title="1">{
+        o, _ := w.pool.Get().(*objectPool[T])
+        o.index = 0
+
+        var zero T
+        for i := 0; i &lt; len(o.data); i++ </span><span class="cov8" title="1">{
+                o.data[i] = zero
+        }</span>
+
+        <span class="cov8" title="1">return o</span>
+}
+
+// Put puts an object in the pool.
+func (w *objectSyncPool[T]) Put(v *objectPool[T]) <span class="cov8" title="1">{
+        w.pool.Put(v)
+}</span>
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package reqcache
+
+// Option is a function for configuring ReqCache.
+type Option func(*options)
+
+type options struct {
+        name   string
+        logger ILogger
+}
+
+// WithLogger sets a logger for displaying/metrics new object pool overflows.
+// By default, the logger is nil.
+func WithLogger(name string, logger ILogger) Option <span class="cov8" title="1">{
+        return func(c *options) </span><span class="cov8" title="1">{
+                c.name = name
+                c.logger = logger
+        }</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package reqcache
+
+import (
+        "context"
+        "errors"
+        "sync"
+        "sync/atomic"
+
+        lru "github.com/hashicorp/golang-lru/v2"
+)
+
+// ILogger is an interface for logging new object pool overflows and cache hit/miss ratio.
+type ILogger interface {
+        LogObjectPoolHitRatio(ctx context.Context, name string, hit bool)
+        LogCacheHitRatio(ctx context.Context, name string, hit bool)
+}
+
+// NewSession adds a unique key for caching data in the cache.
+// Must be called once at the beginning of the request processing.
+func NewSession(ctx context.Context) (context.Context, error) <span class="cov8" title="1">{
+        if InContext(ctx) </span><span class="cov8" title="1">{
+                return nil, ErrSessionAlreadyExists
+        }</span>
+
+        <span class="cov8" title="1">return context.WithValue(ctx, contextKey, atomic.AddUint64(&amp;requestID, 1)), nil</span>
+}
+
+// InContext checks if there is a key for caching data in the cache.
+// In other words, checks if NewSession was called.
+func InContext(ctx context.Context) bool <span class="cov8" title="1">{
+        return ctx.Value(contextKey) != nil
+}</span>
+
+// ReqCache is a structure for caching data within a single request.
+type ReqCache[K comparable, T any] struct {
+        op options
+
+        cacheSize int
+        objSize   int
+
+        data     map[uint64]*lru.Cache[K, *T]
+        dataPool *cachePool[K, T]
+
+        objects     map[uint64]*objectPool[T]
+        objectsPool *objectSyncPool[T]
+
+        muData    sync.RWMutex
+        muObjects sync.Mutex
+}
+
+// New creates a new instance of ReqCache.
+// objSize is the size of the array of objects of type T, preallocating memory for them.
+// objSize can be zero, in this case no preallocation is done.
+// cacheSize is the size of the cache in a single request.
+// At least one of objSize or cacheSize must be greater than zero.
+func New[K comparable, T any](objSize, cacheSize int, opts ...Option) (*ReqCache[K, T], error) <span class="cov8" title="1">{
+        m := &amp;ReqCache[K, T]{
+                op:          options{}, //nolint:exhaustruct // default values
+                cacheSize:   cacheSize,
+                objSize:     objSize,
+                objectsPool: nil,
+                dataPool:    newPoolWrapper[K, T](cacheSize),
+                objects:     make(map[uint64]*objectPool[T]),
+                data:        make(map[uint64]*lru.Cache[K, *T]),
+                muData:      sync.RWMutex{},
+                muObjects:   sync.Mutex{},
+        }
+
+        for _, opt := range opts </span><span class="cov8" title="1">{
+                opt(&amp;m.op)
+        }</span>
+
+        <span class="cov8" title="1">if err := m.validate(); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">m.objectsPool = newObjectSyncPool[T](m.op.name, m.objSize, m.op.logger)
+
+        return m, nil</span>
+}
+
+// validate validates the ReqCache configuration.
+func (m *ReqCache[K, T]) validate() error <span class="cov8" title="1">{
+        if m.objSize &lt;= 0 &amp;&amp; m.cacheSize &lt;= 0 </span><span class="cov0" title="0">{
+                return errors.New("either object size or cache size must be greater than 0")
+        }</span>
+
+        <span class="cov8" title="1">if m.cacheSize &lt; 0 </span><span class="cov0" title="0">{
+                return errors.New("cache size must be greater or equal to 0")
+        }</span>
+
+        <span class="cov8" title="1">if m.objSize &lt; 0 </span><span class="cov0" title="0">{
+                return errors.New("object size must be greater or equal to 0")
+        }</span>
+
+        <span class="cov8" title="1">if m.op.logger != nil &amp;&amp; m.op.name == "" </span><span class="cov0" title="0">{
+                return errors.New("operation name must be set when logger is provided")
+        }</span>
+
+        <span class="cov8" title="1">return nil</span>
+}
+
+// NewObject creates a new object of type T.
+func (m *ReqCache[K, T]) NewObject(ctx context.Context) (*T, error) <span class="cov8" title="1">{
+        requestKey, err := fromContext(ctx)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">m.muObjects.Lock()
+        defer m.muObjects.Unlock()
+
+        p, ok := m.objects[requestKey]
+        if !ok </span><span class="cov8" title="1">{
+                p = m.objectsPool.Get()
+                m.objects[requestKey] = p
+        }</span>
+
+        <span class="cov8" title="1">return p.get(ctx), nil</span>
+}
+
+// Put saves data in the cache.
+func (m *ReqCache[K, T]) Put(ctx context.Context, dataKey K, data *T) error <span class="cov8" title="1">{
+        requestKey, err := fromContext(ctx)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov8" title="1">m.muData.Lock()
+        defer m.muData.Unlock()
+
+        d, ok := m.data[requestKey]
+        if !ok </span><span class="cov8" title="1">{
+                d = m.dataPool.Get()
+                m.data[requestKey] = d
+        }</span>
+
+        <span class="cov8" title="1">d.Add(dataKey, data)
+
+        return nil</span>
+}
+
+// Exists checks if the data exists in the cache.
+func (m *ReqCache[K, T]) Exists(ctx context.Context, dataKey K) (
+        found bool, err error,
+) <span class="cov8" title="1">{
+        if m.op.logger != nil </span><span class="cov0" title="0">{
+                defer func() </span><span class="cov0" title="0">{ m.op.logger.LogCacheHitRatio(ctx, m.op.name, found) }</span>()
+        }
+
+        <span class="cov8" title="1">requestKey, err := fromContext(ctx)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, err
+        }</span>
+
+        <span class="cov8" title="1">m.muData.RLock()
+        defer m.muData.RUnlock()
+
+        d, ok := m.data[requestKey]
+        if !ok </span><span class="cov0" title="0">{
+                return false, nil
+        }</span>
+
+        <span class="cov8" title="1">return d.Contains(dataKey), nil</span>
+}
+
+// Delete deletes data from the cache.
+func (m *ReqCache[K, T]) Delete(ctx context.Context, dataKey K) (bool, error) <span class="cov8" title="1">{
+        requestKey, err := fromContext(ctx)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, err
+        }</span>
+
+        <span class="cov8" title="1">m.muData.Lock()
+        defer m.muData.Unlock()
+
+        d, ok := m.data[requestKey]
+        if !ok </span><span class="cov0" title="0">{
+                return false, nil
+        }</span>
+
+        <span class="cov8" title="1">return d.Remove(dataKey), nil</span>
+}
+
+// Get returns data from the cache.
+func (m *ReqCache[K, T]) Get(ctx context.Context, dataKey K) (obj *T, found bool, err error) <span class="cov8" title="1">{
+        if m.op.logger != nil </span><span class="cov8" title="1">{
+                defer func() </span><span class="cov8" title="1">{ m.op.logger.LogCacheHitRatio(ctx, m.op.name, found) }</span>()
+        }
+
+        <span class="cov8" title="1">requestKey, err := fromContext(ctx)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, false, err
+        }</span>
+
+        <span class="cov8" title="1">m.muData.RLock()
+        defer m.muData.RUnlock()
+
+        data, ok := m.data[requestKey]
+        if !ok </span><span class="cov8" title="1">{
+                return nil, false, nil
+        }</span>
+
+        <span class="cov8" title="1">obj, found = data.Get(dataKey)
+        return obj, found, nil</span>
+}
+
+// GetOrFetch returns data from the cache or fetches it from the fetcher function,
+// for example, from the database.
+func (m *ReqCache[K, T]) GetOrFetch(ctx context.Context, dataKey K,
+        fetcher func(context.Context) (*T, error),
+) (*T, error) <span class="cov8" title="1">{
+        v, ok, err := m.Get(ctx, dataKey)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">if ok </span><span class="cov8" title="1">{
+                return v, nil
+        }</span>
+
+        <span class="cov8" title="1">obj, err := fetcher(ctx)
+        if err != nil </span><span class="cov8" title="1">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">if err := m.Put(ctx, dataKey, obj); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">return obj, nil</span>
+}
+
+// GetOrNew returns data from the cache or creates it and prepares with the prepare function.
+func (m *ReqCache[K, T]) GetOrNew(ctx context.Context, dataKey K, prepare func(context.Context, *T) error) (*T, error) <span class="cov8" title="1">{
+        v, ok, err := m.Get(ctx, dataKey)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">if ok </span><span class="cov8" title="1">{
+                return v, nil
+        }</span>
+
+        <span class="cov8" title="1">obj, err := m.NewObject(ctx)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">if err := prepare(ctx, obj); err != nil </span><span class="cov8" title="1">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">if err := m.Put(ctx, dataKey, obj); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov8" title="1">return obj, nil</span>
+}
+
+// EndSession deletes data from the cache.
+// It is recommended to call EndSession in the defer statement.
+// After calling EndSession, the cache object with the session context key is no longer usable.
+func (m *ReqCache[K, T]) EndSession(ctx context.Context) error <span class="cov8" title="1">{
+        requestKey, err := fromContext(ctx)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov8" title="1">m.muData.Lock()
+        if v, ok := m.data[requestKey]; ok </span><span class="cov8" title="1">{
+                delete(m.data, requestKey)
+                m.dataPool.Put(v)
+        }</span>
+        <span class="cov8" title="1">m.muData.Unlock()
+
+        m.muObjects.Lock()
+        if v, ok := m.objects[requestKey]; ok </span><span class="cov8" title="1">{
+                delete(m.objects, requestKey)
+                m.objectsPool.Put(v)
+        }</span>
+        <span class="cov8" title="1">m.muObjects.Unlock()
+
+        return nil</span>
+}
+
+type contextKeyType struct{}
+
+//nolint:gochecknoglobals // ок for context key
+var (
+        contextKey = contextKeyType{}
+        requestID  uint64
+)
+
+// fromContext returns the key from the context.
+func fromContext(ctx context.Context) (uint64, error) <span class="cov8" title="1">{
+        if ctx == nil </span><span class="cov0" title="0">{
+                return 0, ErrNoSessionInContext
+        }</span>
+
+        <span class="cov8" title="1">v, ok := ctx.Value(contextKey).(uint64)
+        if !ok </span><span class="cov8" title="1">{
+                return 0, ErrNoSessionInContext
+        }</span>
+
+        <span class="cov8" title="1">return v, nil</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
